@@ -1,0 +1,283 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KELLEN — WORLDBREAKER PROTOCOL</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050711;color:#eaf5ff;font-family:Arial,sans-serif;overflow:hidden}
+#game{width:100vw;height:100dvh;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#24385b,#080b19 70%)}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;inset:0;pointer-events:none;padding:16px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.panel{background:#071323d9;border:1px solid #45baff66;padding:10px 14px;border-radius:8px;box-shadow:0 0 20px #00aaff22}
+h1{font-size:clamp(14px,3vw,23px);letter-spacing:3px;margin:0;color:#8fe4ff}
+.sub{font-size:10px;color:#7898b5;letter-spacing:2px;margin-top:5px}
+.stat{font-size:20px;font-weight:bold;margin-top:5px}
+#bossbox{position:absolute;top:90px;left:50%;transform:translateX(-50%);width:min(460px,75vw);text-align:center}
+#bossname{font-size:12px;letter-spacing:4px;color:#ff7777;margin-bottom:8px}
+#bar{height:13px;background:#30151f;border:1px solid #ff687a;border-radius:10px;overflow:hidden}
+#health{height:100%;width:100%;background:linear-gradient(90deg,#ff303e,#ffad57);transition:width .25s}
+#bossquote{font-size:12px;color:#ffd4d4;margin-top:8px;text-shadow:0 2px 5px #000}
+.bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+#message{font-size:12px;color:#9db7d0;letter-spacing:1px}
+button{pointer-events:auto;border:1px solid #55caff;background:#09243a;color:white;padding:12px 18px;border-radius:7px;font-weight:bold;letter-spacing:1px;cursor:pointer}
+button:active{transform:scale(.96)}
+#fire{background:linear-gradient(135deg,#0879b9,#06436e);font-size:18px;padding:20px 28px;box-shadow:0 0 25px #00aaff55}
+#overlay{position:absolute;inset:0;background:#020610e9;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:5}
+.modal{max-width:540px}
+.modal h2{font-size:clamp(28px,6vw,52px);letter-spacing:3px;color:#9be8ff;margin:0 0 12px}
+.modal p{color:#a9bdd0;line-height:1.6}
+#overlay button{margin-top:15px;font-size:16px;padding:15px 28px}
+#mobiletip{font-size:10px;color:#7c9bb5;margin-top:12px}
+@media(max-width:600px){
+ #hud{padding:10px}.panel{padding:8px}.sub{font-size:8px}
+ #bossbox{top:105px}.bottom{align-items:flex-end}
+ #message{max-width:120px;font-size:10px}
+ #fire{padding:20px 22px}
+}
+</style>
+</head>
+<body>
+<div id="game">
+<canvas id="scene"></canvas>
+<div id="hud">
+ <div class="top">
+  <div class="panel"><h1>WORLDBREAKER</h1><div class="sub">PROTOCOL // 07</div></div>
+  <div class="panel" style="text-align:right"><div class="sub">SCORE</div><div class="stat" id="score">000000</div><div class="sub">COMBO <span id="combo">x0</span></div></div>
+ </div>
+ <div id="bossbox">
+  <div id="bossname">TARGET: KELLEN // WORLD DESTROYER</div>
+  <div id="bar"><div id="health"></div></div>
+  <div id="bossquote">"I AM KELLEN, THE DESTROYER OF WORLDS"</div>
+ </div>
+ <div class="bottom">
+  <div class="panel"><div class="sub">TIME REMAINING</div><div class="stat" id="timer">60.0</div><div class="sub" id="ammo">CASH AMMO: ∞</div></div>
+  <div style="display:flex;gap:10px;align-items:flex-end">
+   <button id="pause">Ⅱ</button><button id="fire">FIRE CASH</button>
+  </div>
+ </div>
+</div>
+<div id="overlay">
+ <div class="modal">
+  <div class="sub">CLASSIFIED // TOP SECRET</div>
+  <h2>KELLEN:<br>WORLDBREAKER PROTOCOL</h2>
+  <p>A catastrophic entity has emerged. Its name is Kellen. Its power is supposedly limitless. Your mission: strike the target five times with concentrated monetary force.</p>
+  <p><b>Controls:</b> Move your mouse or drag to aim. Click or press SPACE to fire. On mobile, drag to aim and tap FIRE CASH.</p>
+  <button id="start">INITIATE PROTOCOL</button>
+  <div id="mobiletip">WARNING: WORLD DESTRUCTION IMMINENT</div>
+ </div>
+</div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,dpr,started=false,paused=false,ended=false;
+let hits=0,score=0,combo=0,time=60,last=0,shake=0;
+let aimX=.5,aimY=.43,shots=[],particles=[],floating=[],bossFall=0;
+let audio=null;
+function resize(){
+ dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+ canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+addEventListener('resize',resize);resize();
+function sound(freq=300,duration=.09,type='square'){
+ try{
+  audio=audio||new(window.AudioContext||window.webkitAudioContext)();
+  const o=audio.createOscillator(),g=audio.createGain();
+  o.type=type;o.frequency.value=freq;g.gain.value=.045;
+  o.connect(g);g.connect(audio.destination);o.start();
+  g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+  o.stop(audio.currentTime+duration);
+ }catch(e){}
+}
+function text(t,x,y,size,color='#fff',align='center'){
+ ctx.fillStyle=color;ctx.font=`bold ${size}px Arial`;ctx.textAlign=align;ctx.fillText(t,x,y);
+}
+function polygon(points,color){
+ ctx.fillStyle=color;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.fill();
+}
+function background(){
+ let g=ctx.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,'#101b36');g.addColorStop(.6,'#172b45');g.addColorStop(1,'#070b16');
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant skyline
+ for(let i=0;i<18;i++){
+  let x=i*W/16,hh=35+(i*47%100);
+  ctx.fillStyle=i%2?'#101d31':'#152642';
+  ctx.fillRect(x,H*.49-hh, W/22,hh);
+  for(let j=0;j<4;j++){ctx.fillStyle='#4aa3ca44';ctx.fillRect(x+5+j*8,H*.49-hh+10,3,5)}
+ }
+ // arena floor
+ polygon([[0,H*.52],[W,H*.52],[W,H],[0,H]],'#101b2c');
+ ctx.strokeStyle='#2878a555';ctx.lineWidth=1;
+ for(let i=0;i<13;i++){
+  let y=H*.53+Math.pow(i/12,2)*H*.48;
+  ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+ }
+ for(let i=-10;i<=10;i++){
+  ctx.beginPath();ctx.moveTo(W/2+i*W/12,H*.52);ctx.lineTo(W/2+i*W*.12,H);ctx.stroke();
+ }
+ // horizon lights
+ for(let i=0;i<12;i++){
+  let x=i*W/11;
+  ctx.fillStyle='#45caff';ctx.shadowBlur=12;ctx.shadowColor='#45caff';
+  ctx.fillRect(x,H*.515,3,5);ctx.shadowBlur=0;
+ }
+}
+function drawBoss(){
+ let x=W*.5,y=H*.43;
+ let scale=Math.min(W/550,H/500)*1.05;
+ let fall=bossFall;
+ ctx.save();ctx.translate(x,y+fall*H*.42);ctx.rotate(fall*.95);ctx.scale(scale,scale);
+ // shadow
+ ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(0,135,95,20,0,0,Math.PI*2);ctx.fill();
+ // legs
+ polygon([[-42,75],[-12,75],[-18,145],[-52,145]],'#263d57');
+ polygon([[12,75],[42,75],[55,145],[22,145]],'#263d57');
+ // torso
+ let grad=ctx.createLinearGradient(-60,0,60,100);
+ grad.addColorStop(0,'#d9a46f');grad.addColorStop(1,'#87583f');
+ ctx.fillStyle=grad;ctx.fillRect(-55,-15,110,100);
+ // jacket
+ polygon([[-55,-10],[-20,-25],[0,4],[22,-25],[55,-10],[45,80],[-45,80]],'#263b58');
+ // shirt/tie
+ polygon([[-14,-17],[0,4],[14,-17],[7,45],[-7,45]],'#d9e5ef');
+ polygon([[-4,5],[4,5],[8,48],[0,58],[-8,48]],'#d64d50');
+ // arms
+ ctx.strokeStyle='#b9805b';ctx.lineWidth=19;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(-48,0);ctx.lineTo(-78,58);ctx.moveTo(48,0);ctx.lineTo(78,58);ctx.stroke();
+ // head
+ ctx.fillStyle='#d9a477';ctx.beginPath();ctx.ellipse(0,-57,39,48,0,0,Math.PI*2);ctx.fill();
+ // hair
+ ctx.fillStyle='#33251f';ctx.beginPath();ctx.arc(0,-72,40,Math.PI,Math.PI*2);ctx.fill();
+ ctx.fillRect(-39,-75,78,13);
+ // eyebrows
+ ctx.strokeStyle='#34201c';ctx.lineWidth=5;
+ ctx.beginPath();ctx.moveTo(-25,-65);ctx.lineTo(-8,-61);ctx.moveTo(8,-61);ctx.lineTo(25,-65);ctx.stroke();
+ // eyes
+ ctx.fillStyle='#17151a';ctx.fillRect(-19,-52,9,5);ctx.fillRect(10,-52,9,5);
+ // mouth
+ ctx.strokeStyle='#612c2b';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-13,-28);ctx.lineTo(13,-28);ctx.stroke();
+ text('KELLEN',0,174,12,'#ffb4a9');
+ ctx.restore();
+ if(hits===0&&!ended){
+  text('I AM KELLEN, THE DESTROYER OF WORLDS',W/2,H*.15,Math.max(11,W*.019),'#ffb2b2');
+ }
+}
+function drawLauncher(){
+ ctx.save();ctx.translate(W*.5,H);
+ let s=Math.min(W/600,H/600);
+ ctx.scale(s,s);
+ polygon([[-85,0],[-60,-110],[-35,-130],[35,-130],[60,-110],[85,0]],'#172c43');
+ polygon([[-42,-100],[-28,-155],[28,-155],[42,-100]],'#314c68');
+ polygon([[-22,-151],[-18,-205],[18,-205],[22,-151]],'#6d849b');
+ ctx.fillStyle='#0a1626';ctx.fillRect(-18,-205,36,48);
+ ctx.strokeStyle='#69d9ff';ctx.lineWidth=3;ctx.strokeRect(-18,-205,36,48);
+ ctx.restore();
+}
+function drawBill(s){
+ ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.rot);
+ let z=s.z,w=42*z,h=20*z;
+ ctx.fillStyle='#78d78a';ctx.fillRect(-w/2,-h/2,w,h);
+ ctx.strokeStyle='#e1ffb7';ctx.lineWidth=1.5*z;ctx.strokeRect(-w/2+2*z,-h/2+2*z,w-4*z,h-4*z);
+ ctx.fillStyle='#22683d';ctx.beginPath();ctx.arc(0,0,5*z,0,Math.PI*2);ctx.fill();
+ text('$',0,4*z,11*z,'#e4ffc9');
+ ctx.restore();
+}
+function fire(){
+ if(!started||paused||ended)return;
+ let tx=W*(.5+(aimX-.5)*.7),ty=H*(.12+aimY*.52);
+ shots.push({x:W*.5,y:H*.83,tx,ty,z:.2,life:0,rot:Math.random()*.5});
+ sound(170,.09,'sawtooth');
+}
+function burst(x,y,color='#7effaa'){
+ for(let i=0;i<24;i++){
+  let a=Math.random()*Math.PI*2,v=1+Math.random()*5;
+  particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,color,size:2+Math.random()*4});
+ }
+}
+function hit(){
+ hits++;combo++;score+=100*combo;
+ $('health').style.width=((5-hits)/5*100)+'%';
+ $('score').textContent=String(score).padStart(6,'0');
+ $('combo').textContent='x'+combo;
+ shake=12;burst(W*.5,H*.4);
+ floating.push({x:W*.5,y:H*.34,life:1,text:'+'+(100*combo)});
+ sound(520,.18,'triangle');
+ if(hits===5){
+  ended=true;bossFall=0;
+  $('bossquote').textContent='WORLD DESTROYER: DEFEATED';
+  sound(100,.7,'sawtooth');
+  setTimeout(()=>{$('overlay').style.display='flex';$('overlay').innerHTML=
+  '<div class="modal"><div class="sub">MISSION COMPLETE // THREAT NEUTRALIZED</div><h2>WORLD<br>COLLAPSED</h2><p>Kellen has been defeated. Five direct cash impacts confirmed.</p><p>FINAL SCORE: <b>'+score+'</b></p><button onclick="location.reload()">RESTART PROTOCOL</button></div>'},1200);
+ }
+}
+function update(dt){
+ if(!started||paused||ended)return;
+ time-=dt;if(time<=0){time=0;ended=true;$('overlay').style.display='flex';$('overlay').innerHTML='<div class="modal"><h2>PROTOCOL FAILED</h2><p>Kellen survived. The world remains in danger.</p><button onclick="location.reload()">RETRY</button></div>'}
+ $('timer').textContent=time.toFixed(1);
+ if(hits===5)bossFall=Math.min(1,bossFall+dt*1.4);
+ for(let s of shots){
+  s.life+=dt*2.8;s.z=.2+s.life*1.1;
+  s.x=W*.5+(s.tx-W*.5)*s.life;s.y=H*.83+(s.ty-H*.83)*s.life;
+  s.rot+=dt*5;
+  if(s.life>=1){
+   if(Math.abs(s.tx-W*.5)<W*.18 && Math.abs(s.ty-H*.43)<H*.24 && hits<5)hit();
+   else {burst(s.tx,s.ty,'#b9f5ff');combo=0;$('combo').textContent='x0';}
+   s.life=99;
+  }
+ }
+ shots=shots.filter(s=>s.life<1);
+ for(let p of particles){p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.life-=dt*1.8}
+ particles=particles.filter(p=>p.life>0);
+ for(let f of floating){f.y-=1;f.life-=dt}
+ floating=floating.filter(f=>f.life>0);
+ shake=Math.max(0,shake-dt*30);
+}
+function render(){
+ ctx.save();
+ if(shake)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+ background();drawBoss();
+ for(let s of shots)drawBill(s);
+ drawLauncher();
+ for(let p of particles){ctx.globalAlpha=p.life;ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size)}
+ ctx.globalAlpha=1;
+ for(let f of floating){ctx.globalAlpha=f.life;text(f.text,f.x,f.y,25,'#aaffb9')}
+ // crosshair
+ let cx=W*(.5+(aimX-.5)*.7),cy=H*(.12+aimY*.52);
+ ctx.strokeStyle='#a8efff';ctx.lineWidth=1.5;
+ ctx.beginPath();ctx.arc(cx,cy,10,0,Math.PI*2);ctx.moveTo(cx-17,cy);ctx.lineTo(cx+17,cy);ctx.moveTo(cx,cy-17);ctx.lineTo(cx,cy+17);ctx.stroke();
+ ctx.restore();
+}
+function loop(t){
+ let dt=Math.min((t-last)/1000||0,.04);last=t;
+ update(dt);render();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+function pointer(e){
+ let r=canvas.getBoundingClientRect();
+ aimX=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+ aimY=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+}
+canvas.addEventListener('pointermove',pointer);
+canvas.addEventListener('pointerdown',e=>{pointer(e);if(started)fire()});
+$('fire').addEventListener('pointerdown',e=>{e.preventDefault();fire()});
+$('start').onclick=()=>{$('overlay').style.display='none';started=true;audio?.resume()};
+$('pause').onclick=()=>{
+ if(!started||ended)return;
+ paused=!paused;$('pause').textContent=paused?'▶':'Ⅱ';
+ if(paused){$('overlay').style.display='flex';$('overlay').innerHTML='<div class="modal"><h2>PAUSED</h2><p>Protocol suspended.</p><button id="resume">RESUME</button></div>';$('resume').onclick=()=>{$('overlay').style.display='none';paused=false;$('pause').textContent='Ⅱ'}}
+ else $('overlay').style.display='none';
+};
+addEventListener('keydown',e=>{
+ if(e.code==='Space'){e.preventDefault();fire()}
+ if(e.key.toLowerCase()==='p')$('pause').click();
+});
+})();
+</script>
+</body>
+</html>
